@@ -1,0 +1,160 @@
+/* Filename: Lab 3 Main Task 3.cpp
+Author: Musa Khizar
+Date: 22/04/2026
+*/
+
+#include "mbed.h"
+#include "arm_book_lib.h"
+
+// --- Serial communication with PC via USB at 115200 baud ---
+// This is the main channel for sending/receiving data to PuTTY
+static BufferedSerial uartUsb(USBTX, USBRX, 115200);
+
+// --- LED outputs to visually show alarm states on the board ---
+DigitalOut gasLed(LED1);     // LED1 turns ON when gas alarm is active
+DigitalOut tempLed(LED2);    // LED2 turns ON when temp alarm is active
+DigitalOut monitorLed(LED3); // LED3 turns ON when monitoring mode is active
+
+// --- Boolean flags to track the state of each alarm ---
+// These start as false (clear) and are toggled by keyboard input
+bool gasAlarm       = false;
+bool tempAlarm      = false;
+bool monitoringMode = false;
+
+// --- Timer used to send periodic status updates in monitoring mode ---
+Timer monitorTimer;
+
+// --- Helper function to send a string message to PuTTY ---
+// strlen() calculates how many characters to send
+void sendMessage(const char* msg) {
+    uartUsb.write(msg, strlen(msg));
+}
+
+// --- Helper function to send the full status of both alarms ---
+// Called every 2 seconds when monitoring mode is active
+void sendStatusUpdate() {
+    sendMessage("-- STATUS UPDATE --\r\n");
+    if (gasAlarm) {
+        sendMessage("   Gas:  ALARM ACTIVE\r\n");
+    } else {
+        sendMessage("   Gas:  CLEAR\r\n");
+    }
+    if (tempAlarm) {
+        sendMessage("   Temp: ALARM ACTIVE\r\n");
+    } else {
+        sendMessage("   Temp: CLEAR\r\n");
+    }
+    sendMessage("-------------------\r\n");
+}
+
+int main()
+{
+    // --- Initialise all LEDs to OFF at startup ---
+    gasLed     = OFF;
+    tempLed    = OFF;
+    monitorLed = OFF;
+
+    // --- Start the monitoring timer ---
+    // It runs continuously but only triggers output when monitoring mode is ON
+    monitorTimer.start();
+
+    // --- Print startup menu to PuTTY when board boots ---
+    sendMessage("\r\n=== Smart Home Alarm System ===\r\n");
+    sendMessage("Press 1: Toggle gas alarm ON/OFF\r\n");
+    sendMessage("Press 2: Check current gas alarm state\r\n");
+    sendMessage("Press 3: Check current temperature alarm state\r\n");
+    sendMessage("Press 4: Toggle temperature alarm ON/OFF\r\n");
+    sendMessage("Press 5: Reset and acknowledge all alarms\r\n");
+    sendMessage("Press 6: Toggle continuous monitoring mode\r\n");
+    sendMessage("================================\r\n\n");
+
+    while (true) {
+
+        // --- Check if a key has been pressed in PuTTY ---
+        // uartUsb.readable() returns true only when a character is waiting
+        if (uartUsb.readable()) {
+            char key;
+            uartUsb.read(&key, 1); // read exactly 1 character into 'key'
+
+            switch (key) {
+
+                // --- KEY 1: Toggle gas alarm simulation ON or OFF ---
+                case '1':
+                    gasAlarm = !gasAlarm; // flip the boolean
+                    gasLed   = gasAlarm;  // LED mirrors the alarm state
+                    if (gasAlarm) {
+                        sendMessage(">> WARNING: GAS DETECTED\r\n");
+                    } else {
+                        sendMessage(">> Gas alarm deactivated.\r\n");
+                    }
+                    break;
+
+                // --- KEY 2: Report current gas alarm state to PC ---
+                case '2':
+                    if (gasAlarm) {
+                        sendMessage(">> GAS ALARM ACTIVE\r\n");
+                    } else {
+                        sendMessage(">> GAS ALARM CLEAR\r\n");
+                    }
+                    break;
+
+                // --- KEY 3: Report current temperature alarm state to PC ---
+                case '3':
+                    if (tempAlarm) {
+                        sendMessage(">> TEMP ALARM ACTIVE\r\n");
+                    } else {
+                        sendMessage(">> TEMP ALARM CLEAR\r\n");
+                    }
+                    break;
+
+                // --- KEY 4: Toggle temperature alarm simulation ON or OFF ---
+                case '4':
+                    tempAlarm = !tempAlarm; // flip the boolean
+                    tempLed   = tempAlarm;  // LED mirrors the alarm state
+                    if (tempAlarm) {
+                        sendMessage(">> WARNING: TEMPERATURE TOO HIGH\r\n");
+                    } else {
+                        sendMessage(">> Temperature alarm deactivated.\r\n");
+                    }
+                    break;
+
+                // --- KEY 5: Acknowledge and reset both alarms ---
+                // Clears all flags and turns off all alarm LEDs
+                case '5':
+                    gasAlarm  = false;
+                    tempAlarm = false;
+                    gasLed    = OFF;
+                    tempLed   = OFF;
+                    sendMessage(">> ALARMS RESET\r\n");
+                    sendMessage(">> Both gas and temperature alarms cleared.\r\n");
+                    break;
+
+                // --- KEY 6: Toggle continuous monitoring mode ON or OFF ---
+                // When ON, the system sends a status update every 2 seconds
+                case '6':
+                    monitoringMode = !monitoringMode;
+                    monitorLed     = monitoringMode;
+                    if (monitoringMode) {
+                        sendMessage(">> Monitoring mode ON\r\n");
+                        sendMessage(">> Status updates will send every 2 seconds.\r\n");
+                        monitorTimer.reset(); // restart timer from zero
+                    } else {
+                        sendMessage(">> Monitoring mode OFF\r\n");
+                    }
+                    break;
+
+                // --- Any other key: tell the user it is invalid ---
+                default:
+                    sendMessage(">> Invalid key. Please use keys 1-6 only.\r\n");
+                    break;
+            }
+        }
+
+        // --- Continuous monitoring: fires every 2 seconds when mode is ON ---
+        // elapsed_time() returns a duration — compared against 2s
+        if (monitoringMode && monitorTimer.elapsed_time() >= 2s) {
+            monitorTimer.reset(); // reset timer for next 2 second interval
+            sendStatusUpdate();   // send both alarm states to PuTTY
+        }
+    }
+}
